@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.1.0-beta.4] - 2027-01-01
+
 ### Added
 
 - `agents-config` agent skill in `skills/agents-config/`, teaching coding
@@ -135,7 +137,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `agentdeps`' `agents` and `custom_agents` configuration keys. They are
   rejected with a hint to use `targets`.
 
-[unreleased]: https://github.com/XedinUnknown/agents-config/compare/v0.1.0-beta.3...0.1.x
+[unreleased]: https://github.com/XedinUnknown/agents-config/compare/v0.1.0-beta.4...0.1.x
+[0.1.0-beta.4]: https://github.com/XedinUnknown/agents-config/compare/v0.1.0-beta.3...v0.1.0-beta.4
 [0.1.0-beta.3]: https://github.com/XedinUnknown/agents-config/compare/v0.1.0-beta.2...v0.1.0-beta.3
 [0.1.0-beta.2]: https://github.com/XedinUnknown/agents-config/compare/v0.1.0-beta.1...v0.1.0-beta.2
 [0.1.0-beta.1]: https://github.com/XedinUnknown/agents-config/releases/tag/v0.1.0-beta.1

@@ -27,7 +27,8 @@ targets:
 ```
 
 Project manifests can then declare just dependencies. `agents-config config`
-prints the resolved config file and repository cache paths. `--config <dir>`
+prints the resolved config file and repository cache paths, and any
+[post-install scripts](#post-install-scripts). `--config <dir>`
 and `--cache-dir <dir>` override them for one invocation. The repository cache
 defaults to `$XDG_CACHE_HOME/agents-config/repos`, or
 `~/.cache/agents-config/repos` when unset.
@@ -64,6 +65,8 @@ dependencies:
 - `state_dir` is where this machine's install state lives, relative to the
   project; `.agents/agents-config` by default. See
   [Sync and Lockfile Behavior](#sync-and-lockfile-behavior).
+- `ignore_scripts` (`false` by default) and `scripts` control commands that run
+  after an install. See [Post-Install Scripts](#post-install-scripts).
 - `targets` merge by name. `true` enables a target, `false` disables an
   inherited one, and a map adds or overrides settings by key.
 - Changing a target's explicit `handler` starts its settings fresh. Absent or
@@ -351,6 +354,85 @@ change an existing linked install. Git snapshots exclude `export-ignore` files.
 Dependency resolution failures abort before installed content is changed.
 See [Architecture](../ARCHITECTURE.md#ownership-and-cleanup) for ownership,
 hashing, and cleanup details.
+
+## Post-Install Scripts
+
+Commands of your own can run after a successful `install`, `update`, `add`, or
+`remove`, for example to copy a skill's shared files to where other programs
+look for them:
+
+```yaml
+scripts:
+  post-install:
+    share-assets:
+      command: [cp, -r, .agents/skills/my-skill/assets/., public/my-skill]
+    inherited-machine-script: false
+```
+
+> [!WARNING]
+> Scripts run local code with your permissions. Running `agents-config` in a
+> project trusts that project's `agents.yaml`, as running a package manager does.
+> Review it first, or pass `--ignore-scripts`.
+
+Only the machine `config.yaml` and the `agents.yaml` of the directory you run in
+can declare scripts. A dependency's own configuration files are never read.
+
+- Scripts are keyed by name, which must start with a letter. Declaring an
+  inherited name again replaces its whole definition; `false` disables it.
+- `command` is a list: the program, then its arguments. No shell is involved, so
+  `$NAME`, `*`, and `|` are passed on literally. To use a shell, name it:
+  `command: [sh, -c, "cat parts/*.md > all.md"]`.
+- Scripts run one at a time in first-appearance order, the machine's first.
+  Replacing an inherited script does not move it.
+- They run once per command, not per dependency or target, after all targets are
+  synced and the lockfile and install state are written, even if nothing changed.
+  A script should therefore be safe to repeat.
+- The working directory is the project, and the environment is the one
+  `agents-config` was started with. Nothing is added to it, and `.env` is not
+  loaded; a script that needs it reads it.
+- If a script fails, later ones do not run and the command exits nonzero, naming
+  the script and its exit status. What was installed or pruned stays that way.
+
+`ignore_scripts: true` in either file, or `--ignore-scripts` for one run, skips
+all scripts, installs as usual, and reports what was skipped. The flag overrides
+both files, and `agents.yaml` overrides `config.yaml`.
+
+`agents-config config` lists the merged scripts, including disabled ones, and the
+file each comes from. Neither it nor `list` runs them.
+
+### Example: Filling Values from `.env`
+
+[`interpolate-agent-assets.mjs`](../examples/post-install/interpolate-agent-assets.mjs)
+is a small Node script that replaces `$NAME` and `${NAME}` in the files it is
+given with values from the project's `.env`. Names missing from `.env` are left as
+they are. Copy it into your project, for example to `scripts/`, and list the
+installed files to fill:
+
+```yaml
+scripts:
+  post-install:
+    interpolate-agent-assets:
+      command:
+        - node
+        - scripts/interpolate-agent-assets.mjs
+        - .agents/skills/my-skill/SKILL.md
+```
+
+Commit a [`.env.example`](../examples/post-install/.env.example) with defaults to
+copy, and keep `.env` itself out of Git. Every key in `.env` can be substituted, so
+use one that holds only values meant for installed files.
+
+Two things to know when a script edits installed files:
+
+- Use it only on copies. With `install_method: link`, the default for `path`
+  dependencies, writing to an installed file changes its source.
+- Edited copies count as modified. Each run restores them before scripts run, so
+  they are filled again from the original. When one is no longer wanted, it is
+  [kept with a warning](#sync-and-lockfile-behavior) instead of pruned; delete it
+  by hand.
+
+Optional additions to the script: failing on missing values, a dry run, skipping
+binary files, tighter file permissions, or an interpolation library.
 
 ## Migrating from agentdeps
 

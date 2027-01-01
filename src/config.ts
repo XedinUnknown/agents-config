@@ -72,6 +72,8 @@ function resolveCacheDir(env: NodeJS.ProcessEnv, override: string | undefined): 
  *  - config/dir, config/path, config/cacheDir: the override -> XDG ->
  *    legacy-agentdeps-fallback resolution, unchanged logic, now lazy
  *    container factories instead of memoized module-level globals.
+ *  - config/invocation: the settings layer CLI flags make, merged after
+ *    agents.yaml; empty by default and set like the override slots.
  *  - config/loaded: config.yaml parsed and validated as a settings Layer,
  *    or an empty layer when the file doesn't exist.
  */
@@ -80,6 +82,7 @@ export function configProvider(): Provider {
     definitions: {
       "config/dirOverride": () => undefined as string | undefined,
       "config/cacheDirOverride": () => undefined as string | undefined,
+      "config/invocation": (): Layer => ({}),
       "config/dir": async (c: Container) => {
         const env = c.resolve<NodeJS.ProcessEnv>("platform/env");
         const override = c.resolve<string | undefined>("config/dirOverride");

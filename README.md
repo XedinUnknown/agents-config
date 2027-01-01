@@ -207,6 +207,22 @@ targets:
 
 See [custom destinations](./docs/configuration.md#custom-destinations).
 
+### Something has to happen after every install
+
+Name a command of your own under `scripts`, for example to copy a skill's shared
+files to where other programs can use them:
+
+```yaml
+scripts:
+  post-install:
+    share-assets:
+      command: [cp, -r, .agents/skills/my-skill/assets/., public/my-skill]
+```
+
+It runs after every successful install with your permissions. Dependencies cannot
+declare scripts, and `--ignore-scripts` skips them. See
+[post-install scripts](./docs/configuration.md#post-install-scripts).
+
 ## Agent Skill
 
 The [`agents-config` skill](./skills/agents-config/SKILL.md) teaches a coding
@@ -264,7 +280,7 @@ interop settings, and limitations.
 | `agents-config add <repo>` | Add or change a dependency, then update and install |
 | `agents-config remove <repo>` | Remove a dependency, then update and prune its installs |
 | `agents-config list` | List dependencies, their configuration source, and targets |
-| `agents-config config` | Print resolved config and cache paths |
+| `agents-config config` | Print resolved config and cache paths, and post-install scripts |
 
 Run `agents-config --help` or `agents-config <command> --help` for flags and
 defaults. `--config <dir>` and `--cache-dir <dir>` override locations for one
@@ -290,7 +306,7 @@ To run from a checkout, see [Contributing](./CONTRIBUTING.md).
 ## Documentation
 
 - [Configuration](./docs/configuration.md): settings, dependencies, targets,
-  interop, and migration from agentdeps.
+  interop, post-install scripts, and migration from agentdeps.
 - [Architecture](./ARCHITECTURE.md): resolution, ownership, cleanup, and
   extensible target handlers.
 - [Contributing](./CONTRIBUTING.md): development setup, checks, packaging, and releases.

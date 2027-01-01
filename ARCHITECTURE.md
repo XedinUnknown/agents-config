@@ -16,6 +16,7 @@ flowchart TD
     D --> E[Resolve name collisions: last wins]
     E --> F[Write dependency resolutions]
     F --> G[Clean up and sync targets, saving ownership]
+    G --> H[Run the root's post-install scripts]
 ```
 
 All enabled targets are validated before dependencies are fetched or installed.
@@ -48,6 +49,18 @@ Targets execute in first-appearance order, starting with machine configuration.
 Overriding a target's settings does not move it. A different explicit `handler`
 starts that target's settings fresh; absent or `null` settings use the handler's
 defaults. There is no implicit target.
+
+Post-install scripts merge by name, and a later definition replaces the whole
+earlier one in place. CLI flags that override settings form a last layer.
+
+## Post-Install Scripts
+
+`src/scripts.ts` runs the merged `scripts.post-install` commands after every
+target is synced and the lock and install state are saved, so a failing script
+fails the command without affecting ownership records. Commands are argument
+lists started without a shell. Only the two settings layers can declare them;
+dependency manifests are never loaded. See
+[Configuration](./docs/configuration.md#post-install-scripts).
 
 ## Ownership and Cleanup
 
@@ -142,7 +155,7 @@ and flags, calls `bootstrapApp()`, and dispatches commands through the container
 
 `src/app.ts` composes keyed lazy services in deterministic order: platform,
 config, repository cache, discovery, manifest, lockfile, hashing, installation,
-orchestration, CLI commands, and final host overrides. Targets are configuration
+scripts, orchestration, CLI commands, and final host overrides. Targets are configuration
 data, not container keys. Handlers are code and therefore container definitions.
 
 A provider passed to `bootstrapApp({ modules })` can add a handler or override

@@ -16,7 +16,8 @@ docs. When something here is unclear or seems out of date, read those or run
   its own project.
 - Both share one schema and merge machine first, project second:
   - scalars (`clone_method`, `install_method`, `manage_gitignore`,
-    `state_dir`) are replaced by the project value;
+    `state_dir`, `ignore_scripts`) are replaced by the project value;
+  - `scripts` merge by name: a later definition replaces the whole script;
   - `targets` merge by name;
   - `dependencies` merge by normalized repo or path: a project entry for the
     same source replaces the machine one in place; others append.
@@ -30,6 +31,8 @@ docs. When something here is unclear or seems out of date, read those or run
 | `install_method` | `copy`, `link` | `copy` |
 | `manage_gitignore` | `true`, `false` | `false` |
 | `state_dir` | directory relative to project | `.agents/agents-config` |
+| `ignore_scripts` | `true`, `false` | `false` |
+| `scripts` | `post-install:` map of name → `{ command: [...] }` / `false` | none |
 | `targets` | map of name → `true` / `false` / settings map | none |
 | `dependencies` | list | none |
 
@@ -153,6 +156,27 @@ dependencies:
 a moving default branch, set `ref` to a release branch, tag, or commit SHA,
 then run `update`.
 
+## Post-install scripts
+
+```yaml
+scripts:
+  post-install:
+    share-assets:
+      command: [node, scripts/share-assets.mjs]
+    inherited-script: false      # disable one from config.yaml
+```
+
+- Run once after every successful `install`, `update`, `add` or `remove`, in
+  the project directory, in first-appearance order (machine file first).
+- `command` is an argument list, not a shell string; use `[sh, -c, "..."]` for
+  a shell.
+- Only the machine file and the project manifest can declare them, never a
+  dependency.
+- A failing script fails the command but undoes nothing. `--ignore-scripts` or
+  `ignore_scripts: true` skips them all.
+- They run with the user's permissions: show the user a script before adding
+  it.
+
 ## Commands
 
 | Command | Action |
@@ -162,10 +186,11 @@ then run `update`.
 | `add <repo>` | Add or change a dependency, then update and install |
 | `remove <repo>` | Remove a dependency, then update and prune its installs |
 | `list` | List dependencies, their configuration source, and targets |
-| `config` | Print resolved config and cache paths |
+| `config` | Print resolved config and cache paths, and post-install scripts |
 
 `add` flags: `--ref <ref>`, `--skill <name>` (repeatable), `--agent <name>`
 (repeatable), `--all-skills`, `--all-agents`, `--no-skills`, `--no-agents`.
+`install`, `update`, `add` and `remove` accept `--ignore-scripts`.
 `add` and `remove` run a full update, so they may also advance other
 dependencies.
 

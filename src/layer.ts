@@ -11,6 +11,11 @@
  *     agents-root:                 # add a target, or override an inherited one's settings
  *       handler: interop           # optional; defaults to the handler named like the target
  *       paths: { skills: skills, agents: agents }   # absent/null = the handler's default
+ *   ignore_scripts: false          # true skips every script below
+ *   scripts:
+ *     post-install:                # the only phase; runs after a successful sync
+ *       my-script: { command: [node, scripts/mine.mjs] }   # argv, no shell
+ *       inherited-script: false    # disable an inherited script
  *   dependencies:
  *     - repo: owner/repo           # or https://, git@host:, file:// URI
  *       ref: main
@@ -33,7 +38,8 @@
  * Targets run in the order they first appear: config.yaml's in written
  * order, then targets new in agents.yaml. Re-declaring an inherited target
  * changes its settings, not its position. Order matters for `*-interop`
- * targets, which read what an earlier target put in `.agents/`.
+ * targets, which read what an earlier target put in `.agents/`. Scripts
+ * follow the same order rule; re-declaring one replaces its whole definition.
  *
  * The `dependencies` shape is the same as agentdeps' agents.yaml. agentdeps'
  * config.yaml keys `agents`/`custom_agents` are rejected with a migration
@@ -88,12 +94,22 @@ export function isPathDependency(dep: Dependency): dep is PathDependency {
 /** A target definition in one layer: an optional handler name plus that handler's options. */
 export type TargetOverride = Record<string, unknown>;
 
+/** The `post-install` script `name` as its last declaring layer (`source`) left it; `command: false` is disabled. */
+export interface ScriptSetting {
+  name: string;
+  command: string[] | false;
+  source: string;
+}
+
 /** One parsed, validated, not-yet-merged settings file. Absent keys inherit. */
 export interface Layer {
   clone_method?: "ssh" | "https";
   install_method?: "link" | "copy";
   manage_gitignore?: boolean;
   state_dir?: string;
+  ignore_scripts?: boolean;
+  /** `scripts.post-install`, in written order. */
+  scripts?: ScriptSetting[];
   targets?: Record<string, boolean | TargetOverride>;
   dependencies?: Dependency[];
 }
@@ -104,6 +120,9 @@ export interface Settings {
   manage_gitignore: boolean;
   /** Where this machine's install state lives, relative to the project. */
   state_dir: string;
+  ignore_scripts: boolean;
+  /** `post-install` scripts, disabled ones included, in first-appearance order — the order they run in. */
+  scripts: ScriptSetting[];
   /** Whether any layer has a `targets` key; install refuses to guess when none does. */
   targetsDeclared: boolean;
   /** Enabled targets, in the order they first appear across layers — the order they run in. */
@@ -243,6 +262,38 @@ function parseTargets(raw: unknown, source: string): Record<string, boolean | Ta
   return targets;
 }
 
+function parseScripts(raw: unknown, source: string): ScriptSetting[] {
+  if (!isPlainObject(raw)) {
+    throw new Error(`${source}: 'scripts' must be a map with a 'post-install' key.`);
+  }
+  for (const phase of Object.keys(raw)) {
+    if (phase !== "post-install") {
+      throw new Error(`${source}: unknown script phase '${phase}'; the only one is 'post-install'.`);
+    }
+  }
+  const scripts = raw["post-install"] ?? {};
+  if (!isPlainObject(scripts)) {
+    throw new Error(`${source}: 'scripts.post-install' must be a map of script name to false or a definition.`);
+  }
+  return Object.entries(scripts).map(([name, value]) => {
+    // Integer-like keys would lose their written position in a JavaScript object.
+    if (!/^[a-z]/i.test(name)) throw new Error(`${source}: script name '${name}' must start with a letter.`);
+    if (value === false) return { name, command: false, source };
+    if (!isPlainObject(value)) {
+      throw new Error(`${source}: script '${name}' must be false or a map with a 'command' list.`);
+    }
+    const { command, ...rest } = value;
+    const unknown = Object.keys(rest)[0];
+    if (unknown !== undefined) throw new Error(`${source}: script '${name}' has an unknown key '${unknown}'.`);
+    if (!Array.isArray(command) || !command.every((arg) => typeof arg === "string") || !command[0]) {
+      throw new Error(
+        `${source}: script '${name}': 'command' must be a non-empty list of strings, e.g. [node, scripts/mine.mjs].`
+      );
+    }
+    return { name, command, source };
+  });
+}
+
 /** Parse one settings file's content. `source` names the file in error messages. */
 export function parseLayer(content: string, source: string): Layer {
   const raw = (parse(content) ?? {}) as Record<string, unknown>;
@@ -294,6 +345,18 @@ export function parseLayer(content: string, source: string): Layer {
     layer.state_dir = stateDir;
   }
 
+  const ignoreScripts = raw["ignore_scripts"];
+  if (ignoreScripts !== undefined) {
+    if (typeof ignoreScripts !== "boolean") {
+      throw new Error(`${source}: invalid ignore_scripts "${String(ignoreScripts)}". Must be true or false.`);
+    }
+    layer.ignore_scripts = ignoreScripts;
+  }
+
+  if (raw["scripts"] !== undefined && raw["scripts"] !== null) {
+    layer.scripts = parseScripts(raw["scripts"], source);
+  }
+
   if (raw["targets"] !== undefined) {
     layer.targets = parseTargets(raw["targets"], source);
   }
@@ -337,6 +400,8 @@ export function mergeLayers(layers: readonly Layer[]): Settings {
   let installMethod: Settings["install_method"] = "copy";
   let manageGitignore = false;
   let stateDir = DEFAULT_STATE_DIR;
+  let ignoreScripts = false;
+  const scripts = new Map<string, ScriptSetting>();
   let targetsDeclared = false;
   const dependencies = new Map<string, Dependency>();
 
@@ -345,6 +410,8 @@ export function mergeLayers(layers: readonly Layer[]): Settings {
     if (layer.install_method !== undefined) installMethod = layer.install_method;
     if (layer.manage_gitignore !== undefined) manageGitignore = layer.manage_gitignore;
     if (layer.state_dir !== undefined) stateDir = layer.state_dir;
+    if (layer.ignore_scripts !== undefined) ignoreScripts = layer.ignore_scripts;
+    for (const script of layer.scripts ?? []) scripts.set(script.name, script);
 
     if (layer.targets !== undefined) {
       targetsDeclared = true;
@@ -376,6 +443,8 @@ export function mergeLayers(layers: readonly Layer[]): Settings {
     install_method: installMethod,
     manage_gitignore: manageGitignore,
     state_dir: stateDir,
+    ignore_scripts: ignoreScripts,
+    scripts: [...scripts.values()],
     targetsDeclared,
     targets: [...targets]
       .filter(([, state]) => state.enabled)

@@ -38,29 +38,34 @@ Run 'agents-config config' to see the resolved paths for the current invocation.
 // Bootstrap Pattern expects a host to hold its own composed container.
 let container: Container;
 
-program.hook("preAction", (thisCommand) => {
+program.hook("preAction", (thisCommand, actionCommand) => {
   const { config, cacheDir } = thisCommand.opts<{ config?: string; cacheDir?: string }>();
+  const { ignoreScripts } = actionCommand.opts<{ ignoreScripts?: boolean }>();
 
   container = bootstrapApp({
     cwd: process.cwd(),
     env: process.env,
     ...(config !== undefined ? { configDirOverride: resolve(config) } : {}),
     ...(cacheDir !== undefined ? { cacheDirOverride: resolve(cacheDir) } : {}),
+    ...(ignoreScripts !== undefined ? { ignoreScripts } : {}),
   });
 });
+
+const IGNORE_SCRIPTS = ["--ignore-scripts", "Don't run post-install scripts (overrides ignore_scripts)"] as const;
 
 program
   .command("install")
   .description(
     "Install locked dependencies. Without a lockfile, resolve dependencies and create one."
   )
+  .option(...IGNORE_SCRIPTS)
   .addHelpText(
     "after",
     `
 Settings are layered: config.yaml (machine defaults), then the current
 directory's agents.yaml. Both files share one schema
-(clone_method, install_method, manage_gitignore, targets, dependencies);
-later layers win.
+(clone_method, install_method, manage_gitignore, ignore_scripts, scripts,
+targets, dependencies); later layers win.
 
 manage_gitignore is a top-level boolean (default false); the project value
 overrides the machine value. When true, built-in handlers maintain per-target
@@ -89,6 +94,11 @@ config.yaml entry for the same repo. When two dependencies provide the same
 skill or agent name, the later one wins. What was installed, and where, is
 recorded in agents-lock.json next to agents.yaml.
 
+Commands under "scripts: post-install:" in either file run after a successful
+install, update, add or remove, in the project directory and with your
+permissions. Dependencies cannot declare any. A failing script makes the
+command fail but does not undo the install.
+
 Everything installs relative to the current directory — there is no separate
 "global" install mode. To always install into one fixed, machine-wide
 location (e.g. a real ~/.claude/skills), run 'agents-config install' from
@@ -102,6 +112,7 @@ within that directory as its own project instead.
 program
   .command("update")
   .description("Resolve current dependencies, update agents-lock.json if needed, then install and prune")
+  .option(...IGNORE_SCRIPTS)
   .action(async () => {
     await container.resolve<() => Promise<void>>("cli/update")();
   });
@@ -128,6 +139,7 @@ program
   .option("--all-agents", "Install all agents")
   .option("--no-skills", "Don't install any skills")
   .option("--no-agents", "Don't install any agents")
+  .option(...IGNORE_SCRIPTS)
   .action(async (repo: string, options: AddCommandOptions) => {
     await container.resolve<(repo: string, options: AddCommandOptions) => Promise<void>>("cli/add")(repo, options);
   });
@@ -136,13 +148,14 @@ program
   .command("remove")
   .description("Remove a dependency from agents.yaml, then update and install to prune it")
   .argument("<repo>", "Repository to remove")
+  .option(...IGNORE_SCRIPTS)
   .action(async (repo: string) => {
     await container.resolve<(repo: string) => Promise<void>>("cli/remove")(repo);
   });
 
 program
   .command("config")
-  .description("Show resolved config/cache paths for this invocation (edit config.yaml directly)")
+  .description("Show resolved config/cache paths and post-install scripts (edit config.yaml directly)")
   .action(async () => {
     await container.resolve<() => Promise<void>>("cli/config")();
   });

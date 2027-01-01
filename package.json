@@ -20,7 +20,8 @@
     "CHANGELOG.md",
     "CONTRIBUTING.md",
     "ARCHITECTURE.md",
-    "docs/configuration.md"
+    "docs/configuration.md",
+    "examples"
   ],
   "scripts": {
     "agents-config": "tsx src/index.ts",

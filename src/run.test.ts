@@ -302,6 +302,7 @@ test("run/install reports counts instead of item names, preserves warnings, and 
     saveState: async () => {},
     saveLock: async () => {},
     getHandler: () => ({ sync: async () => report }),
+    runScript: async () => {},
   });
 
   await install();
@@ -347,6 +348,7 @@ test("run/install aborts before syncing or saving the lock when a dependency can
         saveLock: async () => {
           saved = true;
         },
+        runScript: async () => {},
         getHandler: () => ({
           sync: async () => {
             synced = true;

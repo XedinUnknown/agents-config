@@ -6,7 +6,7 @@
  *     reads process.cwd()/process.env directly.
  *  2. config — override slots + XDG/legacy-fallback resolution + config.yaml
  *     loading (the machine settings layer; see layer.ts).
- *  3. repo, discovery, manifest, lockfile, hash, install — the app's
+ *  3. repo, discovery, manifest, lockfile, hash, install, scripts — the app's
  *     remaining services, each exposed as a keyed definition.
  *  4. run — the install orchestration, resolving config/repo/discovery/
  *     manifest/lockfile/install at call time. Targets are not container
@@ -19,9 +19,9 @@
  *  6. modules — caller-supplied providers, composed after every built-in so
  *     they can add services or override any of them; in particular a module
  *     adds a target handler by defining `handler/<name>` (see registry.ts).
- *  7. overrides — the CLI's `-c/--config`/`--cache-dir` flag values,
- *     composed *last* so they win over config's own default (undefined)
- *     definitions for the same two keys, per `di`'s override semantics
+ *  7. overrides — the CLI's `-c/--config`/`--cache-dir`/`--ignore-scripts`
+ *     flag values, composed *last* so they win over config's own default
+ *     (undefined or empty) definitions for the same keys, per `di`'s override semantics
  *     (later provider wins).
  *
  * This order is the single, documented composition order the whole app has
@@ -29,6 +29,7 @@
  */
 import { bootstrap, type Container, type Provider } from "./di/index.ts";
 import { configProvider } from "./config.ts";
+import type { Layer } from "./layer.ts";
 import { repoProvider } from "./cache.ts";
 import { discoveryProvider } from "./discovery.ts";
 import { manifestProvider } from "./manifest.ts";
@@ -37,6 +38,7 @@ import { stateProvider } from "./state.ts";
 import { hashProvider } from "./hash.ts";
 import { installProvider } from "./install.ts";
 import { runProvider } from "./run.ts";
+import { scriptsProvider } from "./scripts.ts";
 import { cliProvider } from "./cli.ts";
 
 export interface BootstrapOptions {
@@ -44,6 +46,8 @@ export interface BootstrapOptions {
   readonly env: NodeJS.ProcessEnv;
   readonly configDirOverride?: string;
   readonly cacheDirOverride?: string;
+  /** Overrides `ignore_scripts` from the settings files. */
+  readonly ignoreScripts?: boolean;
   /** Extra modules, by name, composed after the built-ins in iteration order. */
   readonly modules?: ReadonlyMap<string, Provider>;
 }
@@ -59,12 +63,16 @@ function platformProvider(opts: BootstrapOptions): Provider {
 
 /** Host-supplied overrides (CLI flags), composed last so they win per key. */
 function overridesProvider(opts: BootstrapOptions): Provider {
-  const definitions: Record<string, () => string | undefined> = {};
+  const definitions: Record<string, () => unknown> = {};
   if (opts.configDirOverride !== undefined) {
     definitions["config/dirOverride"] = () => opts.configDirOverride;
   }
   if (opts.cacheDirOverride !== undefined) {
     definitions["config/cacheDirOverride"] = () => opts.cacheDirOverride;
+  }
+  if (opts.ignoreScripts !== undefined) {
+    const layer: Layer = { ignore_scripts: opts.ignoreScripts };
+    definitions["config/invocation"] = () => layer;
   }
   return { definitions };
 }
@@ -80,6 +88,7 @@ export function bootstrapApp(opts: BootstrapOptions): Container {
     ["state", stateProvider()],
     ["hash", hashProvider()],
     ["install", installProvider()],
+    ["scripts", scriptsProvider()],
     ["run", runProvider()],
     ["cli", cliProvider()],
   ]);

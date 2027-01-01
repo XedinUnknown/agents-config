@@ -8,6 +8,9 @@
  * handler, settings a handler rejects, a lock record whose handler is no
  * longer available to undo it) before anything on disk changes: a failed fetch must
  * never look like a removed dependency and prune what it previously installed.
+ *
+ * Once every target is synced and its state saved, the root's post-install
+ * scripts run, one after another; the first failure fails the command.
  */
 import { join, resolve } from "node:path";
 import { stat } from "node:fs/promises";
@@ -17,6 +20,7 @@ import type { DiscoveredItem } from "./discovery.ts";
 import { buildPlan, type Origin, type Plan, type ResolvedDep } from "./plan.ts";
 import type { LoadedLock, LockFile } from "./lockfile.ts";
 import { DEFAULT_STATE_DIR, statePath, type InstallState } from "./state.ts";
+import { enabledScripts, type RunScriptFn } from "./scripts.ts";
 import { ITEM_KINDS, handlerKey, type SyncReport, type Target, type TargetHandler } from "./registry.ts";
 import type { Container, Provider } from "./di/index.ts";
 
@@ -40,6 +44,7 @@ export interface RunServices {
   loadState: (projectDir: string, stateDir: string) => Promise<InstallState | undefined>;
   saveState: (projectDir: string, stateDir: string, state: InstallState) => Promise<void>;
   getHandler: (name: string) => TargetHandler | undefined;
+  runScript: RunScriptFn;
 }
 
 /** Where a dependency's files are on disk, and what to record about where they came from. */
@@ -220,19 +225,25 @@ async function loadInstallState(
 }
 
 /**
- * The actual orchestration, taking the machine layer, cwd, and services as
+ * The actual orchestration, taking the machine and invocation layers, cwd, and services as
  * explicit parameters rather than importing/reading them itself — this is
  * `run/install`'s factory body (below), split out so it can be exercised
  * directly (e.g. in tests) without a full container.
  */
-export async function runInstall(machine: Layer, cwd: string, services: RunServices, update = false): Promise<void> {
+export async function runInstall(
+  machine: Layer,
+  cwd: string,
+  services: RunServices,
+  update = false,
+  invocation: Layer = {}
+): Promise<void> {
   const manifestPath = join(cwd, "agents.yaml");
   if (!(await services.manifestExists(manifestPath))) {
     console.log("No agents.yaml found in the current directory.");
     return;
   }
 
-  const settings = mergeLayers([machine, await services.loadManifest(manifestPath)]);
+  const settings = mergeLayers([machine, await services.loadManifest(manifestPath), invocation]);
   if (!settings.targetsDeclared) {
     throw new Error(
       "No targets declared in config.yaml or agents.yaml. Declare where to install, e.g. in config.yaml:\n" +
@@ -339,6 +350,18 @@ export async function runInstall(machine: Layer, cwd: string, services: RunServi
   }
 
   console.log("\nInstall complete");
+
+  const scripts = enabledScripts(settings.scripts);
+  if (settings.ignore_scripts) {
+    if (scripts.length > 0) {
+      console.log(`  skipped post-install scripts (ignored by flag or setting): ${scripts.map((s) => s.name).join(", ")}`);
+    }
+    return;
+  }
+  for (const { name, command } of scripts) {
+    console.log(`  post-install: ${name}`);
+    await services.runScript(name, command, cwd);
+  }
 }
 
 /**
@@ -377,9 +400,10 @@ export function runProvider(): Provider {
           loadState: c.resolve("state/load"),
           saveState: c.resolve("state/save"),
           getHandler: (name) => (c.has(handlerKey(name)) ? c.resolve<TargetHandler>(handlerKey(name)) : undefined),
+          runScript: c.resolve<RunScriptFn>("scripts/run"),
         };
 
-        await runInstall(machine, cwd, services, update);
+        await runInstall(machine, cwd, services, update, c.resolve<Layer>("config/invocation"));
       },
     },
   };

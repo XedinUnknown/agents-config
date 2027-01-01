@@ -183,6 +183,27 @@ export function cliProvider(): Provider {
         const cacheDir = c.resolve<string>("config/cacheDir");
         console.log(`Config: ${path}`);
         console.log(`Repo cache: ${cacheDir}`);
+
+        // This command is how to find a settings file that needs fixing, so
+        // an invalid one must not make it fail.
+        try {
+          const machine = await c.resolve<Promise<Layer>>("config/loaded");
+          const manifestPath = join(c.resolve<string>("platform/cwd"), "agents.yaml");
+          const project = (await c.resolve<(path: string) => Promise<boolean>>("manifest/exists")(manifestPath))
+            ? await c.resolve<(path: string) => Promise<Layer>>("manifest/load")(manifestPath)
+            : {};
+          const settings = mergeLayers([machine, project]);
+          if (settings.scripts.length === 0) return;
+          console.log("Post-install scripts:");
+          for (const { name, command, source } of settings.scripts) {
+            console.log(`  ${name}: ${command === false ? "disabled" : JSON.stringify(command)} (from ${source})`);
+          }
+          if (settings.ignore_scripts) {
+            console.log(`  all ignored (ignore_scripts: true in ${project.ignore_scripts === true ? manifestPath : path})`);
+          }
+        } catch (error) {
+          console.warn(`⚠ scripts not shown: ${(error as Error).message}`);
+        }
       },
     },
   };

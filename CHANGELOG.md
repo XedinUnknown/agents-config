@@ -16,6 +16,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   agents outside `skills/` and `agents/`, such as `skills: .` for skills at the
   repository root. The paths are recorded with the dependency in
   `agents-lock.json`.
+- Post-install scripts: named commands under `scripts: post-install:` in
+  `config.yaml` or `agents.yaml` run after a successful `install`, `update`,
+  `add`, or `remove`. Dependencies cannot declare any. `--ignore-scripts` or
+  `ignore_scripts: true` skips them, and `config` lists them.
 
 ### Changed
 

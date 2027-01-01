@@ -31,9 +31,16 @@ managed copy that was missing or edited.
 | `no skills found in <source> (no SKILL.md in any subdirectory of <dir>)` / `no agents found … (no agent subdirectories or .md files in <dir>)` | The folder exists but holds nothing installable at its top level. | Point `paths` at the folder that actually contains the `<name>/SKILL.md` directories (or agents). |
 | `skipped .gitignore management …` | `manage_gitignore` couldn't update an ignore file (outside the project, symlinked ancestor, or a non-regular `.gitignore`). Install still happened; the update is retried later. | Manage those ignore rules by hand. |
 | `moving install state from agents-lock.json to …` | One-time migration of an older lock's install state into the state file. | None; commit the slimmer lock. |
+| `skipped post-install scripts (ignored by flag or setting): <names>` | `--ignore-scripts` or `ignore_scripts: true` is in effect; the install itself was done. | None, unless the scripts were expected to run. |
 | `No dependencies defined.` | Informational. Normal for a link-only manifest. | None. |
 
-## Errors (run aborts, nothing changed)
+## Errors
+
+`post-install script '<name>' failed with exit status <n>` (or `could not
+start`) comes after a completed install, which is kept. Fix the script, then
+re-run `install`.
+
+Every other error aborts the run with nothing changed:
 
 | Error | Fix |
 |---|---|

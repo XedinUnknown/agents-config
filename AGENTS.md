@@ -102,6 +102,26 @@ stored only when declared, so locks written before it existed still match.
 `paths.agents: .` is allowed but warned about in the docs, since every root
 `.md` (README, LICENSE) would then count as an agent.
 
+**Post-install scripts (`src/scripts.ts`)**: generic commands declared under
+`scripts: post-install:`, for example to fill installed files from `.env`;
+deliberately not a template or `values` feature.
+
+- Root only: scripts come from the two settings layers. Never read a
+  dependency's manifest for them, since that would let a dependency run code.
+- `post-install` is hyphenated like the npm-style phase it names; other phases
+  are rejected until a use case needs them.
+- `ignore_scripts: true` rather than `scripts: false`, so that the file setting
+  and the familiar `--ignore-scripts` name one policy and `scripts` stays a map.
+  The flag is a last settings layer (`config/invocation`).
+- `command` is an argument list only. `[sh, -c, ...]` already makes a shell
+  explicit, so there is no separate shell form.
+- They run after the lock and install state are saved: a script sees the
+  finished install, and its failure cannot lose ownership records.
+- Scripts get no extra metadata, only the working directory, arguments and
+  inherited environment. Add variables when a script needs them.
+- `config` shows them with their source. It still prints its paths when a
+  settings file is invalid, because it is how that file is found.
+
 **Collision rule: last wins (`src/plan.ts`)**: when two dependencies provide
 the same skill or agent name, the later one in merged order replaces the
 earlier in the plan; only the winner is installed, once, and the replacement
